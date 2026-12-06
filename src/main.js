@@ -43,7 +43,7 @@ let time = 0, lastFrame = null, frameId = 0, quality = .92, fpsAverage = 0, qual
 let frameAtReport = 0, lastReport = 0, headroom = 0, slowReports = 0;
 let camera = [0, 0], cameraTarget = [0, 0], pointer = [-2, -2], impulse = [0, 0], injection = [0, 0];
 let drag = null, toastTimeout, capture = false, lost = false;
-let paused = false, fluidUntil = 0, strokeStart = pointer, strokeEnd = pointer;
+let motionOverride = null, fluidUntil = 0, strokeStart = pointer, strokeEnd = pointer;
 let titleAnimation;
 const settings = { ...defaults };
 
@@ -202,13 +202,20 @@ document.addEventListener('fullscreenchange', () => {
 $('fullscreen').addEventListener('click', toggleFullscreen);
 exit.addEventListener('click', toggleFullscreen);
 
-function togglePause() {
-  paused = !paused;
-  lastFrame = null;
+function motionEnabled() {
+  return motionOverride ?? !reduced.matches;
+}
+function updatePauseButtons() {
+  const moving = motionEnabled();
   for (const id of ['pause', 'immersive-pause']) {
-    $(id).ariaLabel = paused ? '继续动画' : '暂停动画';
-    $(id).firstElementChild.innerHTML = icon(paused ? 'play' : 'pause');
+    $(id).ariaLabel = moving ? '暂停动画' : '继续动画';
+    $(id).firstElementChild.innerHTML = icon(moving ? 'pause' : 'play');
   }
+}
+function togglePause() {
+  motionOverride = !motionEnabled();
+  lastFrame = null;
+  updatePauseButtons();
   wake();
 }
 $('pause').addEventListener('click', togglePause);
@@ -285,7 +292,7 @@ function reportPerformance(now, elapsed, interactive) {
   frameAtReport = 0;
   lastReport = now;
   slowReports = fpsAverage > 26 ? slowReports + 1 : 0;
-  headroom = !interactive && fpsAverage < 13.5 ? headroom + 1 : 0;
+  headroom = !interactive && fpsAverage < 18.3 ? headroom + 1 : 0;
   if (slowReports >= 2 && quality > .58) {
     quality = Math.max(.58, quality - .12);
   } else if (headroom >= 6 && quality < .94) {
@@ -303,7 +310,7 @@ function animate(now) {
   const elapsed = lastFrame === null ? 16.7 : now - lastFrame;
   const dt = Math.min(.055, elapsed / 1000);
   lastFrame = now;
-  const moving = !paused && !reduced.matches;
+  const moving = motionEnabled();
   if (Math.hypot(...injection) > .001) fluidUntil = now + 2600;
   if (fluidUntil && now >= fluidUntil) {
     renderer.reset();
@@ -331,7 +338,7 @@ function animate(now) {
   if (moving) {
     reportPerformance(now, elapsed, Boolean(fluidUntil));
   } else {
-    const status = paused ? '已暂停' : '静态';
+    const status = motionOverride === false ? '已暂停' : '静态';
     if ($('fps').textContent !== status) $('fps').textContent = status;
     frameAtReport = 0;
     lastReport = 0;
@@ -391,7 +398,9 @@ function init() {
 document.addEventListener('visibilitychange', start);
 reduced.addEventListener('change', () => {
   if (reduced.matches) titleAnimation?.cancel();
+  updatePauseButtons();
   wake();
 });
+updatePauseButtons();
 select(0);
 init();
