@@ -130,8 +130,11 @@ test.describe('small touchscreen', () => {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 104, y: 260 }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 225, y: 265 }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await cdp.detach();
     expect((await capture(page)).equals(before)).toBe(false);
-    await page.getByRole('button', { name: /After Bloom/ }).tap();
+    const bloom = page.getByRole('button', { name: /After Bloom/ });
+    await bloom.scrollIntoViewIfNeeded();
+    await bloom.tap();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(/AFTER\s*BLOOM/);
   });
 });
