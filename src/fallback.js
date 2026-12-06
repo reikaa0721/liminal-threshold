@@ -1,4 +1,4 @@
-import { palette } from './renderer.js';
+import { sceneColor } from './renderer.js';
 
 export function createFallback(canvas) {
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -24,13 +24,13 @@ export function createFallback(canvas) {
     type: 'CANVAS 2D',
     resize(w, h) { canvas.width = w; canvas.height = h; },
     reset() {},
-    render({ to, from, morph, center, scale, pointer, impulse, camera, time, density, glow, turbulence }) {
+    render({ weights, center, scale, pointer, impulse, camera, time, density, glow, turbulence }) {
       const w = canvas.width, h = canvas.height;
       const cx = (center[0] * .5 + .5) * w, cy = (.5 - center[1] * .5) * h;
       ctx.fillStyle = '#080e10';
       ctx.fillRect(0, 0, w, h);
       const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, h * .52);
-      const tone = palette[to][1].map(c => Math.round(c * 255)).join(',');
+      const tone = sceneColor(weights, 1).map(c => Math.round(c * 255)).join(',');
       halo.addColorStop(0, `rgba(${tone},${.045 + .07 * glow})`);
       halo.addColorStop(1, `rgba(${tone},0)`);
       ctx.fillStyle = halo;
@@ -44,9 +44,13 @@ export function createFallback(canvas) {
       const angle = -.26 + Math.sin(time * .3) * .11 + camera[0] * .22;
       const c = Math.cos(angle), s = Math.sin(angle);
       const project = (a, n) => {
-        const [x1, y1] = position(from, a, n, time);
-        const [x2, y2] = position(to, a, n, time);
-        const x = x1 + (x2 - x1) * morph, y = y1 + (y2 - y1) * morph;
+        let x = 0, y = 0;
+        for (let scene = 0; scene < weights.length; scene++) {
+          if (!weights[scene]) continue;
+          const [sx, sy] = position(scene, a, n, time);
+          x += sx * weights[scene];
+          y += sy * weights[scene];
+        }
         const px = cx + (x * c - y * s) * h * scale * .5;
         const py = cy + (x * s + y * c) * h * scale * .5 + 3 * turbulence * Math.sin(a * 3 + time);
         const dx = px / w - pointer[0], dy = 1 - py / h - pointer[1];

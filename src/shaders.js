@@ -15,15 +15,19 @@ ${body}`;
 
 export const field = fragment(`
 uniform sampler2D velocity, pressure, divergence;
-uniform vec2 texel, point, impulse;
+uniform vec2 texel, point, strokeStart, impulse;
 uniform float dt, turbulence, aspect;
 uniform int pass;
 void main() {
   vec2 dx = vec2(texel.x, 0.), dy = vec2(0., texel.y);
   vec2 v = texture(velocity, uv).xy;
   if (pass == 0) {
-    vec2 offset = (uv - point) * vec2(aspect, 1.);
-    float brush = exp(-dot(offset, offset) * 185.);
+    vec2 metric = vec2(aspect, 1.);
+    vec2 segment = (point - strokeStart) * metric;
+    vec2 delta = (uv - strokeStart) * metric;
+    float along = clamp(dot(delta, segment) / max(dot(segment, segment), .00001), 0., 1.);
+    vec2 offset = delta - along * segment;
+    float brush = exp(-dot(offset, offset) * 225.) * mix(.49, 1., along);
     vec2 spin = vec2(-offset.y, offset.x / aspect);
     vec2 advected = texture(velocity, uv - v * dt).xy;
     color = vec4(advected * exp(-dt * 1.65) + (impulse + spin * length(impulse) * (2. + 9. * turbulence)) * brush, 0., 1.);
@@ -34,19 +38,28 @@ void main() {
   } else {
     float l = texture(pressure, uv - dx).x, r = texture(pressure, uv + dx).x;
     float b = texture(pressure, uv - dy).x, t = texture(pressure, uv + dy).x;
-    if (pass == 2) color = vec4((l + r + b + t - texture(divergence, uv).x) * .25, 0., 0., 1.);
-    else color = vec4((v - .5 * vec2(r - l, t - b)) * smoothstep(0., .025, min(min(uv.x, uv.y), min(1.-uv.x, 1.-uv.y))), 0., 1.);
+    // Account for the different physical cell widths in landscape and portrait.
+    float horizontal = 1. / (aspect * aspect);
+    if (pass == 2) {
+      float projected = ((l + r) * horizontal + b + t - texture(divergence, uv).x) / (2. * horizontal + 2.);
+      color = vec4(projected, 0., 0., 1.);
+    } else {
+      vec2 gradient = .5 * vec2((r - l) * horizontal, t - b);
+      float edge = min(min(uv.x, uv.y), min(1.-uv.x, 1.-uv.y));
+      color = vec4((v - gradient) * smoothstep(0., .025, edge), 0., 1.);
+    }
   }
 }`);
 
 export const sculpture = `#version 300 es
 precision highp float;
 precision highp int;
-in vec2 parameter;
-uniform float time, aspect, scale, turbulence, pixelRatio, morph;
+layout(location = 0) in vec2 parameter;
+uniform float time, aspect, scale, turbulence, pixelRatio;
+uniform vec3 sceneWeights;
 uniform vec2 center, camera, pointer, impulse;
 uniform sampler2D velocity;
-uniform int fromScene, toScene, mode;
+uniform int mode;
 uniform bool movingFluid;
 out float brightness, tint;
 const float TAU = 6.28318530718;
@@ -73,9 +86,9 @@ vec3 surface(int scene, vec2 param) {
     // Differential rotation twists an accretion disk into a spiral.
     float f = param.y;
     float theta = u + 5.3 * pow(f, .74) + t * (.10 + .13 * (1. - f));
-    float r = .14 + 1.46 * pow(f, 1.05) + .095 * sin(theta * 3. - f * 14.) * f;
+    float r = .24 + 1.36 * pow(f, 1.05) + .095 * sin(theta * 3. - f * 14.) * f;
     p = vec3(cos(theta) * r, sin(theta) * r, .16 * sin(3. * theta + f * 8. - t * .31) * f);
-    p.z += .33 * exp(-f * 10.) * sin(u * 2. + t);
+    p.z += .16 * exp(-f * 10.) * sin(u * 2. + t);
     p.yz = rot(.79) * p.yz;
     p.xy = rot(.33) * p.xy;
   } else {
@@ -101,8 +114,10 @@ void main() {
     p.x += .07 * sin(time * .19 + seed * TAU);
     p.y += .07 * cos(time * .20 + seed * TAU);
   } else {
-    p = surface(toScene, parameter);
-    if (morph < 1.) p = mix(surface(fromScene, parameter), p, morph);
+    p = vec3(0.);
+    if (sceneWeights.x > 0.) p += surface(0, parameter) * sceneWeights.x;
+    if (sceneWeights.y > 0.) p += surface(1, parameter) * sceneWeights.y;
+    if (sceneWeights.z > 0.) p += surface(2, parameter) * sceneWeights.z;
     if (mode == 1) {
       float spread = pow(seed, 3.) * .205;
       p += vec3(sin(seed * 834. + time), cos(seed * 631. + time * .8), sin(seed * 435.)) * spread;
@@ -122,6 +137,10 @@ void main() {
   float rim = smoothstep(-.65, .9, p.z);
   brightness = (.22 + .49 * light * light + .44 * rim) * (1. + brush * length(flow) * 6.);
   tint = .18 + .43 * rim + .29 * light;
+  float shear = .5 + .5 * cos(parameter.x * 3. * TAU + parameter.y * 19. - time * .54);
+  float arms = .59 + .63 * pow(shear, 3.) + .31 * exp(-parameter.y * 9.);
+  brightness *= mix(1., arms, sceneWeights.y);
+  brightness *= mix(1., .83 + .36 * smoothstep(.09, .94, parameter.y), sceneWeights.z);
   if (mode == 2) brightness = .09 + pow(seed, 3.) * .61;
   gl_PointSize = pixelRatio * (mode == 2 ? .8 + pow(seed, 10.) * 2.1 : 1.1 + pow(seed, 9.) * 2.15) * perspective;
 }`;
@@ -155,8 +174,9 @@ void main() {
 export const composite = fragment(`
 uniform sampler2D image, bloom, velocity;
 uniform vec2 center;
-uniform float aspect, glow, time;
-uniform bool movingFluid;
+uniform float aspect, glow, time, pixelRatio;
+uniform vec2 bloomTexel;
+uniform bool movingFluid, wideBloom;
 uniform vec3 lowColor;
 float grid(vec2 p) {
   vec2 distanceToLine = abs(fract(p - .5) - .5) / max(fwidth(p), vec2(.0001));
@@ -170,7 +190,7 @@ void main() {
   float radius = length(p);
   float halo = exp(-dot(p, p) * 5.4);
   vec3 base = vec3(.023, .034, .038) + lowColor * (.035 * halo);
-  float screenGrid = grid(gl_FragCoord.xy / 48.);
+  float screenGrid = grid(gl_FragCoord.xy / (48. * pixelRatio));
   base += vec3(.013, .023, .024) * screenGrid * (.36 + .64 * halo);
   float floorHeight = max(.41 - uv.y, .001);
   vec2 ground = vec2(p.x / floorHeight, .42 / floorHeight);
@@ -182,7 +202,13 @@ void main() {
   if (movingFluid) fieldLight = lowColor * min(.16, length(texture(velocity, uv).xy) * 1.1) * glow;
   vec3 art = texture(image, uv).rgb;
   vec3 haze = texture(bloom, uv).rgb;
-  vec3 exposure = art * .95 + haze * (.43 + glow * 1.75);
+  vec3 exposure = art * .98 + haze * (.34 + glow * 1.58);
+  if (wideBloom && glow > .01) {
+    vec2 flare = vec2(3.4, 1.4) * bloomTexel;
+    vec3 scatter = texture(bloom, uv - vec2(flare.x, 0.)).rgb + texture(bloom, uv + vec2(flare.x, 0.)).rgb
+                 + texture(bloom, uv - vec2(0., flare.y)).rgb + texture(bloom, uv + vec2(0., flare.y)).rgb;
+    exposure += scatter * (.17 * glow);
+  }
   vec3 lit = 1. - exp(-exposure);
   base += lit + fieldLight;
   float vignette = exp(-.60 * dot((uv - .5) * vec2(1.3, 1.), (uv - .5) * vec2(1.3, 1.)));

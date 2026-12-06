@@ -9,7 +9,7 @@ export const palette = [
 export function layout(w, h, centered) {
   const aspect = w / h;
   if (centered) return { center: [0, 0], scale: Math.min(.54, aspect * .53) };
-  if (w <= 720) return { center: [-.045, .28], scale: Math.min(.44, aspect * .50) };
+  if (w <= 850) return { center: [-.045, .28], scale: Math.min(.45, aspect * .50) };
   return { center: [.072, .025], scale: Math.min(.60, aspect * .25) };
 }
 
@@ -40,7 +40,7 @@ function createProgram(gl, vertex, fragment) {
   };
 }
 
-function makeTarget(gl, width, height, float = false, linear = true) {
+function makeTarget(gl, width, height, channels = 4, linear = true) {
   const texture = gl.createTexture();
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -48,7 +48,12 @@ function makeTarget(gl, width, height, float = false, linear = true) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, linear ? gl.LINEAR : gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  gl.texImage2D(gl.TEXTURE_2D, 0, float ? gl.RGBA16F : gl.RGBA8, width, height, 0, gl.RGBA, float ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE, null);
+  const [internalFormat, format, type] = {
+    1: [gl.R16F, gl.RED, gl.HALF_FLOAT],
+    2: [gl.RG16F, gl.RG, gl.HALF_FLOAT],
+    4: [gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE],
+  }[channels];
+  gl.texImage2D(gl.TEXTURE_2D, 0, internalFormat, width, height, 0, format, type, null);
   const framebuffer = gl.createFramebuffer();
   gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
@@ -58,26 +63,36 @@ function makeTarget(gl, width, height, float = false, linear = true) {
   return { texture, framebuffer, width, height };
 }
 
-function createMesh(gl, values) {
+function createMesh(gl, values, indices) {
   const vao = gl.createVertexArray(), buffer = gl.createBuffer();
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(values), gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  if (indices) {
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
+  }
   gl.bindVertexArray(null);
-  return { vao, count: values.length / 2 };
+  return { vao, count: indices?.length ?? values.length / 2 };
 }
 
-function wireCoordinates(columns, rings) {
+function createWire(gl, columns, rings) {
   const values = [];
+  const indices = [];
+  const stride = rings + 1;
+  for (let u = 0; u <= columns; u++) {
+    for (let v = 0; v <= rings; v++) values.push(u / columns, v / rings);
+  }
   for (let u = 0; u < columns; u++) {
     for (let v = 0; v < rings; v++) {
-      values.push(u / columns, v / rings, (u + 1) / columns, v / rings);
-      if (u % 2 === 0) values.push(u / columns, v / rings, u / columns, (v + 1) / rings);
+      const vertex = u * stride + v;
+      indices.push(vertex, vertex + stride);
+      if (u % 2 === 0) indices.push(vertex, vertex + 1);
     }
   }
-  return values;
+  return createMesh(gl, values, indices);
 }
 
 function randomCoordinates(count, seed) {
@@ -89,18 +104,20 @@ function randomCoordinates(count, seed) {
   return values;
 }
 
-function mixColor(a, b, t) {
-  return a.map((component, i) => component + (b[i] - component) * t);
+export function sceneColor(weights, tone) {
+  return [0, 1, 2].map(channel => palette.reduce(
+    (color, scene, i) => color + scene[tone][channel] * weights[i], 0,
+  ));
 }
 
 function createFluid(gl, program, size, iterations, bind, target, draw) {
   const texel = [1 / size, 1 / size];
   const smooth = Boolean(gl.getExtension('OES_texture_float_linear'));
-  let read = makeTarget(gl, size, size, true, smooth);
-  let write = makeTarget(gl, size, size, true, smooth);
-  let pressure = makeTarget(gl, size, size, true, false);
-  let nextPressure = makeTarget(gl, size, size, true, false);
-  const divergence = makeTarget(gl, size, size, true, false);
+  let read = makeTarget(gl, size, size, 2, smooth);
+  let write = makeTarget(gl, size, size, 2, smooth);
+  let pressure = makeTarget(gl, size, size, 1, false);
+  let nextPressure = makeTarget(gl, size, size, 1, false);
+  const divergence = makeTarget(gl, size, size, 1, false);
   let remaining = 0;
   return {
     get texture() { return read; },
@@ -113,7 +130,7 @@ function createFluid(gl, program, size, iterations, bind, target, draw) {
       remaining = 0;
     },
     step(state) {
-      const { dt, aspect, pointer, injection, turbulence } = state;
+      const { dt, aspect, strokeEnd, strokeStart, injection, turbulence } = state;
       if (Math.hypot(...injection) > .001) remaining = 2.5;
       if (remaining <= 0 || dt <= 0) return;
       remaining -= dt;
@@ -122,7 +139,7 @@ function createFluid(gl, program, size, iterations, bind, target, draw) {
         return;
       }
       program.use().set('velocity', 0, '1i').set('pressure', 1, '1i').set('divergence', 2, '1i')
-        .set('texel', texel, '2f').set('point', pointer, '2f').set('impulse', injection, '2f')
+        .set('texel', texel, '2f').set('point', strokeEnd, '2f').set('strokeStart', strokeStart, '2f').set('impulse', injection, '2f')
         .set('aspect', aspect).set('dt', dt).set('turbulence', turbulence);
       bind(2, null);
       bind(1, null);
@@ -156,12 +173,11 @@ function createFluid(gl, program, size, iterations, bind, target, draw) {
 export function createRenderer(canvas, mobile) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: mobile ? 'low-power' : 'high-performance' });
   if (!gl) return null;
-  const vertex = shaders.sculpture.replace('in vec2 parameter;', 'layout(location = 0) in vec2 parameter;');
-  const artwork = createProgram(gl, vertex, shaders.light);
+  const artwork = createProgram(gl, shaders.sculpture, shaders.light);
   const blur = createProgram(gl, shaders.quad, shaders.blur);
   const composite = createProgram(gl, shaders.quad, shaders.composite);
-  const lines = createMesh(gl, wireCoordinates(mobile ? 154 : 208, mobile ? 49 : 68));
-  const lightLines = createMesh(gl, wireCoordinates(mobile ? 116 : 148, mobile ? 37 : 48));
+  const lines = createWire(gl, mobile ? 154 : 208, mobile ? 49 : 68);
+  const lightLines = createWire(gl, mobile ? 116 : 148, mobile ? 37 : 48);
   const points = createMesh(gl, randomCoordinates(mobile ? 11500 : 28900, 7179));
   const stars = createMesh(gl, randomCoordinates(mobile ? 450 : 1250, 2001));
   const quad = gl.createVertexArray();
@@ -204,9 +220,9 @@ export function createRenderer(canvas, mobile) {
     resize,
     reset() { fluid?.clear(); },
     render(state) {
-      const { time, aspect, scale, center, camera, pointer, impulse, ratio, from, to, morph, turbulence, density, glow, quality } = state;
-      const lowColor = mixColor(palette[from][0], palette[to][0], morph);
-      const highColor = mixColor(palette[from][1], palette[to][1], morph);
+      const { time, aspect, scale, center, camera, pointer, impulse, ratio, weights, turbulence, density, glow, quality } = state;
+      const lowColor = sceneColor(weights, 0);
+      const highColor = sceneColor(weights, 1);
       fluid?.step(state);
       const flow = fluid?.texture ?? empty;
       const moving = Number(fluid?.active ?? false);
@@ -216,7 +232,7 @@ export function createRenderer(canvas, mobile) {
       bind(0, flow);
       artwork.use().set('velocity', 0, '1i').set('movingFluid', moving, '1i').set('time', time).set('aspect', aspect).set('scale', scale)
         .set('center', center, '2f').set('camera', camera, '2f').set('pointer', pointer, '2f').set('impulse', impulse, '2f')
-        .set('pixelRatio', ratio).set('fromScene', from, '1i').set('toScene', to, '1i').set('morph', morph)
+        .set('pixelRatio', ratio).set('sceneWeights', weights, '3f')
         .set('lowColor', lowColor, '3f').set('highColor', highColor, '3f').set('turbulence', turbulence);
       artwork.set('mode', 2, '1i');
       gl.bindVertexArray(stars.vao);
@@ -224,7 +240,7 @@ export function createRenderer(canvas, mobile) {
       artwork.set('mode', 0, '1i');
       const wire = quality < .76 ? lightLines : lines;
       gl.bindVertexArray(wire.vao);
-      gl.drawArrays(gl.LINES, 0, wire.count);
+      gl.drawElements(gl.LINES, wire.count, gl.UNSIGNED_SHORT, 0);
       artwork.set('mode', 1, '1i');
       gl.bindVertexArray(points.vao);
       gl.drawArrays(gl.POINTS, 0, Math.floor(points.count * density * (quality < .76 ? .72 : 1)));
@@ -245,7 +261,8 @@ export function createRenderer(canvas, mobile) {
       bind(1, bloomB);
       bind(2, flow);
       composite.use().set('image', 0, '1i').set('bloom', 1, '1i').set('velocity', 2, '1i')
-        .set('movingFluid', moving, '1i').set('center', center, '2f').set('aspect', aspect).set('glow', glow).set('time', time).set('lowColor', lowColor, '3f');
+        .set('movingFluid', moving, '1i').set('center', center, '2f').set('aspect', aspect).set('glow', glow).set('time', time).set('lowColor', lowColor, '3f')
+        .set('wideBloom', Number(quality >= .76), '1i').set('pixelRatio', ratio).set('bloomTexel', [1 / bloomB.width, 1 / bloomB.height], '2f');
       drawQuad();
     },
   };

@@ -121,13 +121,15 @@ test.describe('small touchscreen', () => {
     expect(width).toBe(viewportWidth);
     expect(canvasWidth).toBeLessThan(viewportWidth * 1.36);
     await page.getByRole('button', { name: '调节' }).tap();
-    const before = await capture(page);
+    await expect(page.getByRole('complementary')).toBeVisible();
     await page.getByRole('button', { name: '收起参数' }).tap();
+    await expect(page.getByRole('complementary')).toBeHidden();
+    await page.getByRole('button', { name: '调节' }).tap();
+    const before = await capture(page);
     const cdp = await context.newCDPSession(page);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 104, y: 260 }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 225, y: 265 }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await page.getByRole('button', { name: '调节' }).tap();
     expect((await capture(page)).equals(before)).toBe(false);
     await page.getByRole('button', { name: /After Bloom/ }).tap();
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(/AFTER\s*BLOOM/);
@@ -147,4 +149,36 @@ test('falls back to an interactive 2D canvas without WebGL', async ({ page }) =>
   await page.getByRole('button', { name: /After Bloom/ }).click();
   await expect(page.locator('body')).toHaveAttribute('data-scene', 'after-bloom');
   await assertArtwork(page, await capture(page), 60);
+});
+
+test('pausing holds the composition and immersive navigation remains available', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: '暂停动画' }).click();
+  await expect(page.locator('#fps')).toHaveText('已暂停');
+  const first = await capture(page);
+  const held = await capture(page);
+  expect(held.equals(first)).toBe(true);
+  await page.getByRole('button', { name: '全屏', exact: true }).click();
+  const nav = page.getByRole('group', { name: '沉浸模式场景导航' });
+  await nav.getByRole('button', { name: '下一个场景' }).click();
+  await expect(nav).toContainText('Event Horizon');
+  await nav.getByRole('button', { name: '继续动画' }).click();
+  await expect(nav.getByRole('button', { name: '暂停动画' })).toBeVisible();
+});
+
+test('rapid scene changes settle on the last selection and export that work', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.scene-card').evaluateAll(async cards => {
+    cards[1].click();
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    cards[0].click();
+    cards[2].click();
+  });
+  await expect(page.locator('#art')).toHaveAttribute('aria-busy', 'true');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/AFTER\s*BLOOM/);
+  await expect(page.locator('#art')).not.toHaveAttribute('aria-busy');
+  const downloadEvent = page.waitForEvent('download');
+  await page.getByRole('button', { name: '导出 PNG' }).click();
+  expect((await downloadEvent).suggestedFilename()).toMatch(/^liminal-after-bloom-/);
 });

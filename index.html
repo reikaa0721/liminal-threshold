@@ -22,7 +22,7 @@
       <canvas id="art" aria-label="实时生成艺术。拖动可扰动粒子流。"></canvas>
       <div class="cross cross-top" aria-hidden="true"></div>
       <div class="cross cross-bottom" aria-hidden="true"></div>
-      <div class="stage-meta mono"><span class="live-dot"></span><span id="render-mode">LIVE RENDER</span><span class="meta-divider"></span><span id="fps">— FPS</span></div>
+      <div class="stage-meta mono"><span class="live-dot"></span><span id="render-mode">LIVE RENDER</span><span class="meta-divider"></span><span id="fps">— FPS</span><button id="pause" class="plain-icon pause-render" type="button" aria-label="暂停动画"><span data-icon="pause"></span></button></div>
       <div class="exhibit">
         <div class="kicker mono"><span></span><span id="exhibit-index">场景 01 / 03</span></div>
         <h1 id="exhibit-title">FLOW<br>STATE</h1>
@@ -48,6 +48,12 @@
           <button class="icon-text export" id="export"><span data-icon="download"></span>导出 PNG</button>
         </div>
       </aside>
+      <div class="immersive-nav" id="immersive-nav" role="group" aria-label="沉浸模式场景导航" hidden>
+        <button class="plain-icon" id="immersive-previous" aria-label="上一个场景"><span data-icon="left"></span></button>
+        <span class="immersive-scene"><span class="mono" id="immersive-index">01 / 03</span><b id="immersive-title">Flow State</b></span>
+        <button class="plain-icon" id="immersive-next" aria-label="下一个场景"><span data-icon="right"></span></button>
+        <button class="plain-icon" id="immersive-pause" aria-label="暂停动画"><span data-icon="pause"></span></button>
+      </div>
       <div class="toast" id="toast" role="status"></div>
     </section>
     <section class="collection" aria-labelledby="collection-title">
@@ -67,7 +73,7 @@
     <div class="dialog-head"><img src="/mark.svg" alt="" width="30" height="30"><button class="plain-icon" aria-label="关闭关于" id="close-about"><span data-icon="close"></span></button></div>
     <h2 id="about-title">LIMINAL <span>· 阈限</span></h2>
     <p>「阈限」是两个状态交接的瞬间。三件作品以流动、引力和生长为题，探索物质在这一刻呈现的形态。</p>
-    <p>拖动画面为流体注入动量，或调整参数改变粒子场。用方向键切换场景，按 F 进入全屏。</p>
+    <p>拖动画面为流体注入动量，或调整参数改变粒子场。用方向键切换场景，按 F 进入全屏，按 P 暂停或继续动画。</p>
     <button class="icon-text export" id="return">返回展览 <span data-icon="right"></span></button>
   </dialog>
   <script type="module" src="/src/main.js"></script>

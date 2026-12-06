@@ -16,6 +16,8 @@ const paths = {
   right: '<path d="m9 5 7 7-7 7"/>',
   pointer: '<path d="m4 3 15 9-7 1-2 7zM12 13l4 6"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  pause: '<path d="M9 5v14m6-14v14"/>',
+  play: '<path d="m8 5 11 7-11 7z"/>',
 };
 function icon(name) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
@@ -29,18 +31,20 @@ const scenes = [
 ];
 const defaults = { speed: 1, turbulence: .48, density: .76, glow: .64 };
 const $ = id => document.getElementById(id);
-const mobile = matchMedia('(max-width: 720px), (pointer: coarse)');
+const compact = matchMedia('(max-width: 850px)');
+const mobile = matchMedia('(max-width: 850px), (pointer: coarse)');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const stage = document.querySelector('.stage');
 const dialog = $('about-dialog');
 let canvas = $('art');
 let renderer, observer;
-let active = 0, from = 0, to = 0, progress = 1;
+let active = 0, weights = [1, 0, 0], transitionStart = weights, transitionAge = 1;
 let time = 0, lastFrame = null, frameId = 0, quality = .92, fpsAverage = 0, qualitySamples = 0;
-let frameAtReport = 0, lastReport = 0;
+let frameAtReport = 0, lastReport = 0, headroom = 0, slowReports = 0;
 let camera = [0, 0], cameraTarget = [0, 0], pointer = [-2, -2], impulse = [0, 0], injection = [0, 0];
 let drag = null, toastTimeout, capture = false, lost = false;
-let dirty = true, fluidUntil = 0;
+let paused = false, fluidUntil = 0, strokeStart = pointer, strokeEnd = pointer;
+let titleAnimation;
 const settings = { ...defaults };
 
 function label(index) { return String(index + 1).padStart(2, '0'); }
@@ -51,9 +55,23 @@ $('scene-list').innerHTML = scenes.map((scene, i) => `
 const sceneCards = [...document.querySelectorAll('.scene-card')];
 
 function select(index) {
-  active = ((index % scenes.length) + scenes.length) % scenes.length;
+  const next = ((index % scenes.length) + scenes.length) % scenes.length;
+  const changed = next !== active;
+  active = next;
+  if (changed) {
+    transitionStart = weights;
+    transitionAge = 0;
+    if (!reduced.matches) {
+      canvas.setAttribute('aria-busy', 'true');
+      titleAnimation?.cancel();
+      titleAnimation = $('exhibit-title').animate([
+        { opacity: .22, translate: '0 9px' },
+        { opacity: 1, translate: '0 0' },
+      ], { duration: 440, easing: 'cubic-bezier(.2,.65,.25,1)' });
+    }
+  }
   const scene = scenes[active];
-  dirty = true;
+  wake();
   document.documentElement.style.setProperty('--accent', scene.accent);
   document.body.dataset.scene = scene.slug;
   $('exhibit-index').textContent = `场景 ${label(active)} / 03`;
@@ -61,12 +79,21 @@ function select(index) {
   $('exhibit-title').classList.toggle('long-title', active === 1);
   $('exhibit-cn').textContent = scene.cn;
   $('exhibit-copy').textContent = scene.copy;
+  $('immersive-index').textContent = `${label(active)} / 03`;
+  $('immersive-title').textContent = scene.title;
   $('page-number').innerHTML = `${label(active)} <i>/</i> 03`;
   sceneCards.forEach((button, i) => button.setAttribute('aria-pressed', String(i === active)));
 }
-sceneCards.forEach((button, i) => button.addEventListener('click', () => select(i)));
+sceneCards.forEach((button, i) => button.addEventListener('click', () => {
+  select(i);
+  if (compact.matches && stage.getBoundingClientRect().top < -90) {
+    stage.scrollIntoView({ behavior: reduced.matches ? 'instant' : 'smooth', block: 'start' });
+  }
+}));
 $('previous').addEventListener('click', () => select(active - 1));
 $('next').addEventListener('click', () => select(active + 1));
+$('immersive-previous').addEventListener('click', () => select(active - 1));
+$('immersive-next').addEventListener('click', () => select(active + 1));
 
 const formats = {
   speed: value => `${value.toFixed(2)}×`,
@@ -78,7 +105,7 @@ function updateParameter(name) {
   const input = $(name);
   const value = input.valueAsNumber;
   settings[name] = value;
-  dirty = true;
+  wake();
   const text = formats[name](value);
   input.setAttribute('aria-valuetext', text);
   $(`${name}-value`).textContent = text;
@@ -104,17 +131,18 @@ $('reset').addEventListener('click', () => {
   injection = [0, 0];
   impulse = [0, 0];
   renderer?.reset();
-  dirty = true;
   fluidUntil = 0;
+  wake();
   showToast('参数已重置');
 });
 $('export').addEventListener('click', () => {
   if (capture || lost) return;
   capture = true;
   $('export').disabled = true;
+  wake();
 });
 function exportFrame() {
-  const filename = `liminal-${scenes[to].slug}-${Date.now()}.png`;
+  const filename = `liminal-${scenes[active].slug}-${Date.now()}.png`;
   capture = false;
   canvas.toBlob(blob => {
     $('export').disabled = false;
@@ -134,10 +162,11 @@ function showControls(open, focus = false) {
   $('show-controls').hidden = open;
   $('show-controls').setAttribute('aria-expanded', String(open));
   $('show-controls').setAttribute('aria-controls', 'controls');
-  if (focus) $(open ? 'hide-controls' : 'show-controls').focus();
+  if (focus) $(open ? 'hide-controls' : 'show-controls').focus({ preventScroll: true });
 }
-showControls(!mobile.matches);
-mobile.addEventListener('change', () => showControls(!mobile.matches));
+showControls(!compact.matches);
+compact.addEventListener('change', () => showControls(!compact.matches));
+mobile.addEventListener('change', resize);
 $('show-controls').addEventListener('click', () => showControls(true, true));
 $('hide-controls').addEventListener('click', () => showControls(false, true));
 $('about').addEventListener('click', () => dialog.showModal());
@@ -154,6 +183,8 @@ function setImmersive(on) {
   immersive = on;
   document.body.classList.toggle('immersive', on);
   exit.hidden = !on;
+  $('immersive-nav').hidden = !on;
+  resize();
   (on ? exit : $('fullscreen')).focus({ preventScroll: true });
 }
 async function toggleFullscreen() {
@@ -170,10 +201,24 @@ document.addEventListener('fullscreenchange', () => {
 });
 $('fullscreen').addEventListener('click', toggleFullscreen);
 exit.addEventListener('click', toggleFullscreen);
+
+function togglePause() {
+  paused = !paused;
+  lastFrame = null;
+  for (const id of ['pause', 'immersive-pause']) {
+    $(id).ariaLabel = paused ? '继续动画' : '暂停动画';
+    $(id).firstElementChild.innerHTML = icon(paused ? 'play' : 'pause');
+  }
+  wake();
+}
+$('pause').addEventListener('click', togglePause);
+$('immersive-pause').addEventListener('click', togglePause);
 document.addEventListener('keydown', event => {
   if (event.altKey || event.ctrlKey || event.metaKey || dialog.open || event.target instanceof HTMLInputElement) return;
   if (event.key.toLowerCase() === 'f' || (event.key === 'Escape' && immersive)) {
     if (!event.repeat) toggleFullscreen();
+  } else if (event.key.toLowerCase() === 'p') {
+    if (!event.repeat) togglePause();
   } else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
     event.preventDefault();
     select(active + (event.key === 'ArrowRight' ? 1 : -1));
@@ -188,18 +233,24 @@ function attachPointers() {
   canvas.addEventListener('pointerdown', event => {
     if (!event.isPrimary || event.button !== 0) return;
     pointer = getPointer(event);
+    strokeStart = pointer;
+    strokeEnd = pointer;
     drag = event.pointerId;
     canvas.setPointerCapture(drag);
     injection = [.035, .05];
+    wake();
   });
   canvas.addEventListener('pointermove', event => {
     if (!event.isPrimary) return;
     const next = getPointer(event);
     if (!reduced.matches) cameraTarget = [(next[0] - .5) * .55, (.5 - next[1]) * .43];
     if (event.pointerId === drag) {
+      if (!Math.hypot(...injection)) strokeStart = pointer;
       const delta = next.map((n, i) => Math.max(-.48, Math.min(.48, (n - pointer[i]) * 5.3)));
       injection = delta.map((d, i) => Math.max(-.64, Math.min(.64, injection[i] + d)));
       impulse = delta;
+      strokeEnd = next;
+      wake();
     }
     pointer = next;
   });
@@ -211,77 +262,93 @@ function attachPointers() {
   canvas.addEventListener('pointerleave', () => { if (drag === null) cameraTarget = [0, 0]; });
 }
 
-function resize() {
-  const { width, height } = stage.getBoundingClientRect();
-  dirty = true;
-  const ratio = Math.min(devicePixelRatio || 1, mobile.matches ? 1.35 : 1.65) * quality;
-  renderer?.resize(Math.max(1, Math.round(width * ratio)), Math.max(1, Math.round(height * ratio)));
+function wake() {
+  if (!frameId && renderer && !lost && !document.hidden) frameId = requestAnimationFrame(animate);
 }
+
+function resize() {
+  const { clientWidth: width, clientHeight: height } = stage;
+  const maxRatio = mobile.matches ? 1.35 : 1.65;
+  const budget = mobile.matches ? 1050000 : 2940000;
+  const ratio = Math.min(devicePixelRatio || 1, maxRatio, Math.sqrt(budget / (width * height))) * quality;
+  renderer?.resize(Math.max(1, Math.round(width * ratio)), Math.max(1, Math.round(height * ratio)));
+  wake();
+}
+
+function reportPerformance(now, elapsed, interactive) {
+  if (!lastReport) lastReport = now;
+  if (elapsed && elapsed < 2000) fpsAverage = fpsAverage * .91 + Math.min(elapsed, 120) * .09;
+  frameAtReport++;
+  const period = now - lastReport;
+  if (period < 1000) return;
+  $('fps').textContent = `${Math.round(frameAtReport * 1000 / period)} FPS`;
+  frameAtReport = 0;
+  lastReport = now;
+  slowReports = fpsAverage > 26 ? slowReports + 1 : 0;
+  headroom = !interactive && fpsAverage < 13.5 ? headroom + 1 : 0;
+  if (slowReports >= 2 && quality > .58) {
+    quality = Math.max(.58, quality - .12);
+  } else if (headroom >= 6 && quality < .94) {
+    quality = Math.min(.94, quality + .06);
+  } else {
+    return;
+  }
+  headroom = 0;
+  slowReports = 0;
+  resize();
+}
+
 function animate(now) {
-  frameId = requestAnimationFrame(animate);
-  const elapsed = lastFrame === null ? 0 : now - lastFrame;
-  const dt = Math.min(.037, elapsed / 1000);
+  frameId = 0;
+  const elapsed = lastFrame === null ? 16.7 : now - lastFrame;
+  const dt = Math.min(.055, elapsed / 1000);
   lastFrame = now;
-  const motion = reduced.matches ? 0 : 1;
+  const moving = !paused && !reduced.matches;
   if (Math.hypot(...injection) > .001) fluidUntil = now + 2600;
-  if (!motion && fluidUntil && now > fluidUntil) {
+  if (fluidUntil && now >= fluidUntil) {
     renderer.reset();
     impulse = [0, 0];
     fluidUntil = 0;
-    dirty = true;
   }
-  if (!motion && !dirty && !capture && now > fluidUntil) {
-    $('fps').textContent = '静态';
-    lastReport = 0;
-    frameAtReport = 0;
-    return;
-  }
-  dirty = false;
-  time += dt * settings.speed * motion;
-  if (progress === 1 && active !== to) {
-    from = to;
-    to = active;
-    progress = motion ? 0 : 1;
-  }
-  progress = Math.min(1, progress + dt * 1.55);
-  const morph = progress * progress * (3 - 2 * progress);
-  camera = camera.map((v, i) => v + (cameraTarget[i] * motion - v) * (1 - Math.exp(-dt * 4.4)));
+
+  time += moving ? dt * settings.speed : 0;
+  transitionAge = reduced.matches ? 1 : Math.min(1, transitionAge + Math.min(elapsed, 85) / 690);
+  const t = transitionAge * transitionAge * (3 - 2 * transitionAge);
+  weights = transitionStart.map((value, i) => value * (1 - t) + (i === active ? t : 0));
+  if (moving) camera = camera.map((value, i) => value + (cameraTarget[i] - value) * (1 - Math.exp(-dt * 4.4)));
   impulse = impulse.map(value => value * Math.exp(-dt * 5.1));
   const { clientWidth: width, clientHeight: height } = stage;
   if (!width || !height) return;
   renderer.render({
     ...settings, ...layout(width, height, immersive), time, dt, quality,
     aspect: width / height, ratio: canvas.width / width,
-    from, to, morph, camera, pointer, impulse, injection,
+    weights, camera, pointer, impulse, injection, strokeStart, strokeEnd,
   });
   injection = [0, 0];
+  if (transitionAge === 1 && canvas.hasAttribute('aria-busy')) canvas.removeAttribute('aria-busy');
   if (capture) exportFrame();
 
-  if (elapsed && elapsed < 1000) {
-    fpsAverage = fpsAverage * .94 + Math.min(elapsed, 90) * .06;
-    qualitySamples++;
-  }
-  frameAtReport++;
-  if (now - lastReport > 1100) {
-    $('fps').textContent = lastReport ? `${Math.round(frameAtReport * 1000 / (now - lastReport))} FPS` : '— FPS';
+  if (moving) {
+    reportPerformance(now, elapsed, Boolean(fluidUntil));
+  } else {
+    const status = paused ? '已暂停' : '静态';
+    if ($('fps').textContent !== status) $('fps').textContent = status;
     frameAtReport = 0;
-    lastReport = now;
-    if (qualitySamples > 15 && fpsAverage > 24 && quality > .60 && !reduced.matches) {
-      quality = Math.max(.60, quality - .12);
-      qualitySamples = 0;
-      resize();
-    }
+    lastReport = 0;
   }
+  if (moving || fluidUntil || transitionAge < 1) wake();
+  else lastFrame = null;
 }
 function stop() {
   cancelAnimationFrame(frameId);
+  frameId = 0;
   lastFrame = null;
   frameAtReport = 0;
   lastReport = 0;
 }
 function start() {
   stop();
-  if (!document.hidden && !lost && renderer) frameId = requestAnimationFrame(animate);
+  wake();
 }
 
 function init() {
@@ -323,8 +390,8 @@ function init() {
 }
 document.addEventListener('visibilitychange', start);
 reduced.addEventListener('change', () => {
-  if (reduced.matches) progress = 1;
-  dirty = true;
+  if (reduced.matches) titleAnimation?.cancel();
+  wake();
 });
 select(0);
 init();
