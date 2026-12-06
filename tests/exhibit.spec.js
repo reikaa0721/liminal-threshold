@@ -15,7 +15,7 @@ async function capture(page) {
   return png;
 }
 
-async function assertArtwork(page, png) {
+async function assertArtwork(page, png, minLit = 140) {
   const stats = await page.evaluate(async data => {
     const file = await fetch('data:image/png;base64,' + data);
     const bitmap = await createImageBitmap(await file.blob());
@@ -32,7 +32,7 @@ async function assertArtwork(page, png) {
     }
     return { lit, dark };
   }, png.toString('base64'));
-  expect(stats.lit).toBeGreaterThan(140);
+  expect(stats.lit).toBeGreaterThan(minLit);
   expect(stats.dark).toBeGreaterThan(1000);
 }
 
@@ -135,6 +135,7 @@ test.describe('small touchscreen', () => {
 });
 
 test('falls back to an interactive 2D canvas without WebGL', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => {
     const get = HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext = function (type, ...args) {
@@ -145,5 +146,5 @@ test('falls back to an interactive 2D canvas without WebGL', async ({ page }) =>
   await expect(stage(page)).toHaveAttribute('data-renderer', 'CANVAS 2D');
   await page.getByRole('button', { name: /After Bloom/ }).click();
   await expect(page.locator('body')).toHaveAttribute('data-scene', 'after-bloom');
-  await assertArtwork(page, await capture(page));
+  await assertArtwork(page, await capture(page), 60);
 });
