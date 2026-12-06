@@ -40,6 +40,7 @@ let time = 0, lastFrame = null, frameId = 0, quality = .92, fpsAverage = 0, qual
 let frameAtReport = 0, lastReport = 0;
 let camera = [0, 0], cameraTarget = [0, 0], pointer = [-2, -2], impulse = [0, 0], injection = [0, 0];
 let drag = null, toastTimeout, capture = false, lost = false;
+let dirty = true, fluidUntil = 0;
 const settings = { ...defaults };
 
 function label(index) { return String(index + 1).padStart(2, '0'); }
@@ -52,6 +53,7 @@ const sceneCards = [...document.querySelectorAll('.scene-card')];
 function select(index) {
   active = ((index % scenes.length) + scenes.length) % scenes.length;
   const scene = scenes[active];
+  dirty = true;
   document.documentElement.style.setProperty('--accent', scene.accent);
   document.body.dataset.scene = scene.slug;
   $('exhibit-index').textContent = `场景 ${label(active)} / 03`;
@@ -76,6 +78,7 @@ function updateParameter(name) {
   const input = $(name);
   const value = input.valueAsNumber;
   settings[name] = value;
+  dirty = true;
   const text = formats[name](value);
   input.setAttribute('aria-valuetext', text);
   $(`${name}-value`).textContent = text;
@@ -101,6 +104,8 @@ $('reset').addEventListener('click', () => {
   injection = [0, 0];
   impulse = [0, 0];
   renderer?.reset();
+  dirty = true;
+  fluidUntil = 0;
   showToast('参数已重置');
 });
 $('export').addEventListener('click', () => {
@@ -208,6 +213,7 @@ function attachPointers() {
 
 function resize() {
   const { width, height } = stage.getBoundingClientRect();
+  dirty = true;
   const ratio = Math.min(devicePixelRatio || 1, mobile.matches ? 1.35 : 1.65) * quality;
   renderer?.resize(Math.max(1, Math.round(width * ratio)), Math.max(1, Math.round(height * ratio)));
 }
@@ -217,6 +223,20 @@ function animate(now) {
   const dt = Math.min(.037, elapsed / 1000);
   lastFrame = now;
   const motion = reduced.matches ? 0 : 1;
+  if (Math.hypot(...injection) > .001) fluidUntil = now + 2600;
+  if (!motion && fluidUntil && now > fluidUntil) {
+    renderer.reset();
+    impulse = [0, 0];
+    fluidUntil = 0;
+    dirty = true;
+  }
+  if (!motion && !dirty && !capture && now > fluidUntil) {
+    $('fps').textContent = '静态';
+    lastReport = 0;
+    frameAtReport = 0;
+    return;
+  }
+  dirty = false;
   time += dt * settings.speed * motion;
   if (progress === 1 && active !== to) {
     from = to;
@@ -230,15 +250,15 @@ function animate(now) {
   const { clientWidth: width, clientHeight: height } = stage;
   if (!width || !height) return;
   renderer.render({
-    ...settings, ...layout(width, height, immersive), time, dt,
+    ...settings, ...layout(width, height, immersive), time, dt, quality,
     aspect: width / height, ratio: canvas.width / width,
     from, to, morph, camera, pointer, impulse, injection,
   });
   injection = [0, 0];
   if (capture) exportFrame();
 
-  if (elapsed && elapsed < 250) {
-    fpsAverage = fpsAverage * .94 + elapsed * .06;
+  if (elapsed && elapsed < 1000) {
+    fpsAverage = fpsAverage * .94 + Math.min(elapsed, 90) * .06;
     qualitySamples++;
   }
   frameAtReport++;
@@ -302,5 +322,9 @@ function init() {
   start();
 }
 document.addEventListener('visibilitychange', start);
+reduced.addEventListener('change', () => {
+  if (reduced.matches) progress = 1;
+  dirty = true;
+});
 select(0);
 init();

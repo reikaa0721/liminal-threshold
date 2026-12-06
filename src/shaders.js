@@ -47,6 +47,7 @@ uniform float time, aspect, scale, turbulence, pixelRatio, morph;
 uniform vec2 center, camera, pointer, impulse;
 uniform sampler2D velocity;
 uniform int fromScene, toScene, mode;
+uniform bool movingFluid;
 out float brightness, tint;
 const float TAU = 6.28318530718;
 mat2 rot(float a) { float c = cos(a), s = sin(a); return mat2(c,s,-s,c); }
@@ -100,7 +101,8 @@ void main() {
     p.x += .07 * sin(time * .19 + seed * TAU);
     p.y += .07 * cos(time * .20 + seed * TAU);
   } else {
-    p = mix(surface(fromScene, parameter), surface(toScene, parameter), morph);
+    p = surface(toScene, parameter);
+    if (morph < 1.) p = mix(surface(fromScene, parameter), p, morph);
     if (mode == 1) {
       float spread = pow(seed, 3.) * .205;
       p += vec3(sin(seed * 834. + time), cos(seed * 631. + time * .8), sin(seed * 435.)) * spread;
@@ -111,7 +113,7 @@ void main() {
   float perspective = 4.6 / (4.6 - p.z);
   vec2 screen = p.xy * vec2(scale / aspect, scale) * perspective + center;
   vec2 pos = screen * .5 + .5;
-  vec2 flow = texture(velocity, clamp(pos, 0., 1.)).xy;
+  vec2 flow = movingFluid ? texture(velocity, clamp(pos, 0., 1.)).xy : vec2(0.);
   vec2 distanceToPointer = (pos - pointer) * vec2(aspect, 1.);
   float brush = exp(-dot(distanceToPointer, distanceToPointer) * 34.);
   screen += flow * (1.00 + turbulence * 1.4) + impulse * brush * .12;
@@ -154,6 +156,7 @@ export const composite = fragment(`
 uniform sampler2D image, bloom, velocity;
 uniform vec2 center;
 uniform float aspect, glow, time;
+uniform bool movingFluid;
 uniform vec3 lowColor;
 float grid(vec2 p) {
   vec2 distanceToLine = abs(fract(p - .5) - .5) / max(fwidth(p), vec2(.0001));
@@ -175,7 +178,8 @@ void main() {
   base += lowColor * floorGrid * .047 * exp(-abs(p.x) * 1.45);
   float rings = grid(vec2(radius * 14.4, .5)) * halo * .009;
   base += lowColor * rings;
-  vec3 fieldLight = lowColor * min(.16, length(texture(velocity, uv).xy) * 1.1) * glow;
+  vec3 fieldLight = vec3(0.);
+  if (movingFluid) fieldLight = lowColor * min(.16, length(texture(velocity, uv).xy) * 1.1) * glow;
   vec3 art = texture(image, uv).rgb;
   vec3 haze = texture(bloom, uv).rgb;
   vec3 exposure = art * .95 + haze * (.43 + glow * 1.75);
