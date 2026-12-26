@@ -1,0 +1,36 @@
+name: Publish NAMI FM v1.0.0
+on:
+  push:
+    branches: [nami-fm]
+    paths: ['.github/workflows/publish-nami-v1.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/download-artifact@v4
+        with:
+          name: Nami-FM-portable
+          run-id: 51897453475
+          github-token: ${{ github.token }}
+          path: build
+      - name: Verify the exact tested revision and IPA
+        run: |
+          git cat-file -e 900adb691f41603fefc9c1ca425ffdaf073d724c^{commit}
+          echo "787827835ccadaf04335c39581aae544d1623b080d5ea8e2da3dcf981eccbf0a  build/Nami-FM.ipa" | sha256sum -c -
+          git archive --format=zip --prefix=Nami-FM/ 900adb691f41603fefc9c1ca425ffdaf073d724c -o build/Nami-FM-source.zip
+          unzip -q build/Nami-FM.ipa 'Payload/NamiFM.app/Web/*'
+          (cd Payload/NamiFM.app/Web && zip -qr ../../../build/Nami-FM-Web.zip .)
+          (cd build && sha256sum Nami* > SHA256SUMS)
+      - name: Attach tested files to the independent prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create nami-fm-v1.0.0 --target 900adb691f41603fefc9c1ca425ffdaf073d724c --prerelease --latest=false --title 'NAMI FM · 风景电台 1.0 — iOS & Web' --notes-file docs/v1.0.0.md build/*
