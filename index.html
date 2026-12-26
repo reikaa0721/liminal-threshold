@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0867cb">
+<title>NAMI FM · 风景电台</title>
+<link rel="icon" href="mark.svg">
+<link rel="preload" as="image" href="art/1.webp">
+<link rel="stylesheet" href="style.css">
+<script defer src="app.js"></script>
+</head>
+<body>
+<main>
+<div id="scenery" aria-hidden="true"><img src="art/1.webp" alt="" class="active"><img src="art/2.webp" alt=""><img src="art/3.webp" alt=""><img src="art/4.webp" alt=""></div>
+<canvas id="sky" aria-label="触碰风景演奏音符，或按 A 到 L 键"></canvas>
+<header>
+<div class="brand">
+<svg viewBox="0 0 54 40"><circle cx="37" cy="9" r="8.1" fill="var(--sun)"/><path d="M4 18Q12 10 24 18T50 18M4 30Q12 22 24 30T50 30" fill="none" stroke="currentColor" stroke-width="4.8" stroke-linecap="round"/></svg>
+NAMI<span>FM</span></div>
+<nav>
+<button id="timer" class="glass" aria-label="定时关闭" data-icon="moon"></button>
+<button id="expand" class="glass" aria-label="沉浸模式" data-icon="expand"></button>
+<button id="list" class="glass" aria-label="电台列表" data-icon="list"><span>电台列表</span></button>
+</nav>
+</header>
+<section id="label" aria-live="polite">
+<div class="freq"><i class="bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></i><span>FM</span><b id="freq">82.4</b> MHz</div>
+<div class="name"><h1 id="title">晴海列车</h1>
+<svg class="rays" viewBox="0 0 64 64"><path d="M7 32Q10 20 16 6Q21 2 23 9L11 32Q8 35 7 32M22 41L47 16Q55 12 54 21L25 44Q20 46 22 41M31 54L54 48Q64 49 59 55L33 58Q28 58 31 54"/></svg></div>
+<div class="en"><span id="english">Seaside Express</span><svg viewBox="0 0 218 16" preserveAspectRatio="none"><path d="M1 13Q35 3 115 2T216 10Q159 4 73 10L17 14L37 11L1 16Z"/></svg></div>
+</section>
+<div id="dock">
+<div class="above">
+<div id="stations" aria-label="切换风景"></div>
+<div class="tools">
+<button class="glass" id="record" data-icon="music" aria-label="即兴循环"><span>即兴循环</span></button>
+<button class="glass" id="mixer" data-icon="mix" aria-label="环境混音"><span>环境混音</span></button>
+</div>
+</div>
+<section id="player" class="glass" aria-label="播放器">
+<div class="transport">
+<button id="prev" data-icon="prev" aria-label="上一台"></button>
+<button id="play" aria-pressed="false" data-icon="play" aria-label="播放"></button>
+<button id="next" data-icon="next" aria-label="下一台"></button>
+</div>
+<div class="progress">
+<time id="elapsed">0:00</time>
+<div class="seek"><canvas id="wave"></canvas><input type="range" id="seek" min="0" max="120" step="0.1" value="0" aria-label="播放进度"></div>
+<time id="duration">2:00</time>
+</div>
+<div class="actions">
+<button id="repeat" data-icon="repeat" aria-label="顺序循环"></button>
+<button id="like" data-icon="heart" aria-label="收藏电台"></button>
+<div class="volume"><button id="mute" data-icon="sound" aria-label="静音"></button>
+<input type="range" id="volume" aria-label="音量" value="80"></div>
+</div>
+</section>
+</div>
+<button class="glass" id="exit" aria-label="退出沉浸" data-icon="shrink"></button>
+<div id="looper" class="glass" hidden>
+<div id="measure"></div><span id="hint"></span>
+<button id="capture" aria-label="开始录制" data-icon="record"></button>
+<button id="clear" aria-label="删除循环" data-icon="bin"></button>
+<button id="finish" aria-label="收起" data-icon="close"></button>
+</div>
+</main>
+<dialog id="panel" class="glass"><div class="head"><h2></h2><button id="close" data-icon="close" aria-label="关闭"></button></div><div id="content"></div></dialog>
+<div id="toast" role="status"></div>
+</body></html>

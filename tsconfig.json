@@ -1,0 +1,8 @@
+{
+ "compilerOptions": {
+   "target": "ES2021", "module": "ESNext", "moduleResolution": "bundler",
+   "lib": ["DOM", "DOM.Iterable", "ES2021"], "strict": true,
+   "resolveJsonModule": true, "skipLibCheck": true, "types": []
+ },
+ "include": ["src"]
+}

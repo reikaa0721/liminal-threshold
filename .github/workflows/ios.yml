@@ -1,6 +1,19 @@
 name: Build and test NAMI FM for iOS
 on:
   workflow_dispatch:
+  push:
+    branches: [main, nami-fm]
+    paths:
+      - 'ios/**'
+      - 'src/**'
+      - 'public/**'
+      - 'scripts/**'
+      - 'index.html'
+      - 'package*.json'
+      - 'vite.config.*'
+      - 'tsconfig*.json'
+      - '.github/workflows/ios.yml'
+
 permissions:
   contents: read
 

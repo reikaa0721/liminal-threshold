@@ -1,0 +1,20 @@
+{
+  "name": "nami",
+  "version": "1.0.0",
+  "description": "NAMI FM · 风景电台",
+  "scripts": {
+    "test": "playwright test",
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "dev": "npm run build && python3 -m http.server 3000 --directory dist"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/reikaa0721/liminal-threshold.git"
+  },
+  "type": "module",
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  }
+}
