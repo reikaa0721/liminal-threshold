@@ -1,0 +1,39 @@
+name: Build and test NAMI FM for iOS
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci && npm run build
+      - name: Build arm64 app and verify unsigned archive
+        run: bash ios/build.sh iphoneos
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nami-FM
+          path: build/Nami-FM.ipa
+          if-no-files-found: error
+      - name: Build simulator target
+        run: bash ios/build.sh iphonesimulator
+      - name: Check offline playback and tuning on iPhone Simulator
+        run: bash ios/simulate.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iOS-Simulator
+          path: build/test

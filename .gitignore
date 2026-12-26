@@ -1,0 +1,9 @@
+node_modules/
+dist/
+build/
+ios/.tools/
+test-results/
+.DS_Store
+*.ipa
+*.mobileprovision
+*.p12
