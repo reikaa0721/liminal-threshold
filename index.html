@@ -6,13 +6,14 @@
 <meta name="theme-color" content="#0867cb">
 <title>NAMI FM · 风景电台</title>
 <link rel="icon" href="mark.svg">
-<link rel="preload" as="image" href="art/1.webp">
+<link rel="preload" as="image" href="art/1.webp" media="(orientation: landscape)">
+<link rel="preload" as="image" href="art/1p.webp" media="(orientation: portrait)">
 <link rel="stylesheet" href="style.css">
 <script defer src="app.js"></script>
 </head>
 <body>
 <main>
-<div id="scenery" aria-hidden="true"><img src="art/1.webp" alt="" class="active"><img src="art/2.webp" alt=""><img src="art/3.webp" alt=""><img src="art/4.webp" alt=""></div>
+<div id="scenery" aria-hidden="true"><picture class="active"><source media="(orientation: portrait)" srcset="art/1p.webp"><img src="art/1.webp" alt=""></picture><picture><source media="(orientation: portrait)" srcset="art/2p.webp"><img src="art/2.webp" alt=""></picture><picture><source media="(orientation: portrait)" srcset="art/3p.webp"><img src="art/3.webp" alt=""></picture><picture><source media="(orientation: portrait)" srcset="art/4p.webp"><img src="art/4.webp" alt=""></picture></div>
 <canvas id="sky" aria-label="触碰风景演奏音符，或按 A 到 L 键"></canvas>
 <header>
 <div class="brand">

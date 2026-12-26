@@ -31,9 +31,10 @@ export class Visuals {
     const resize=()=>{
       scale(sky);scale(wave)
       this.w=sky.clientWidth;this.h=sky.clientHeight
-      this.artW=Math.max(this.w,this.h*16/9);this.artH=this.artW*9/16
-      this.offsetX=(this.w-this.artW)*(this.w<=this.h?.78:.64)
-      this.offsetY=(this.h-this.artH)*(this.w<=this.h?.50:.56)
+      const ratio=this.w<=this.h?9/16:16/9
+      this.artW=Math.max(this.w,this.h*ratio);this.artH=this.artW/ratio
+      this.offsetX=(this.w-this.artW)*(this.w<=this.h?.5:.64)
+      this.offsetY=(this.h-this.artH)*(this.w<=this.h?.47:.56)
       this.lastWave=-1
     }
     resize()
@@ -57,6 +58,8 @@ export class Visuals {
     }
   }
   ring(note:Note){this.rings.push({...note,t:performance.now()})}
+  private starTime=-5000
+  shower(t:number){this.starTime=t}
   frame(id:number,now:number){
     const c=this.ctx,w=this.w,h=this.h,t=now*.001
     const dt=now-this.last
@@ -81,8 +84,8 @@ export class Visuals {
           c.fill()
         }
         particles.forEach(([a,b,r,p])=>{
-          const x=this.offsetX+this.artW*(.09+.41*a)
-          const y=this.offsetY+this.artH*(.672+.10*b)
+          const x=this.offsetX+this.artW*(w<=h?.02+.39*a:.09+.41*a)
+          const y=this.offsetY+this.artH*(w<=h?.617+.053*b:.672+.10*b)
           if(x<0||x>w)return
           const v=Math.max(0,Math.sin(t*(2+p*3)+a*300))**8
           c.globalAlpha=v;c.fillRect(x,y,3+8*r,1.6)
@@ -117,6 +120,19 @@ export class Visuals {
           c.beginPath();c.arc(x,y,.5+r*1.7,0,tau);c.fill()
         }
         c.shadowBlur=0
+      }
+    }
+    if(!motion.matches&&now-this.starTime<4500){
+      c.lineWidth=1.7
+      for(const [a,b,r] of particles.slice(0,35)){
+        const v=(now-this.starTime-2600*a)/1500
+        if(v<0||v>1)continue
+        const x=(b*1.35-v*.45)*w,y=(.05+.6*r+.23*v)*h
+        const g=c.createLinearGradient(x,y,x+w*.08,y-h*.04)
+        g.addColorStop(0,'#fff');g.addColorStop(.35,'#ffdf65');g.addColorStop(1,'#ffed9f00')
+        c.strokeStyle=g;c.globalAlpha=Math.sin(v*Math.PI)
+        c.beginPath();c.moveTo(x,y);c.lineTo(x+w*.08,y-h*.04);c.stroke()
+        c.fillStyle='#fff';c.beginPath();c.arc(x,y,2,0,tau);c.fill()
       }
     }
     this.rings=this.rings.filter(n=>now-n.t<1200)

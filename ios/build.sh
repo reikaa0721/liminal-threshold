@@ -18,6 +18,7 @@ app="$out/Payload/NamiFM.app"
 rm -rf "$out"
 mkdir -p "$app"
 cp -R dist "$app/Web"
+if [[ "$sdk" == iphoneos ]]; then rm "$app"/Web/music/*.mp3; fi
 icons="$out/Assets.xcassets/AppIcon.appiconset"
 mkdir -p "$icons"
 cp ios/icon.png "$icons/icon.png"

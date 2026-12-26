@@ -48,7 +48,7 @@ for(const b of document.querySelectorAll<HTMLElement>('[data-icon]')){
   b.insertAdjacentHTML('afterbegin',icon(b.dataset.icon!))
   b.title=b.getAttribute('aria-label')!
 }
-$('stations').innerHTML=stations.map((s,i)=>'<button title="'+s.name+'" aria-label="'+s.name+'"><img src="art/'+(i+1)+'.webp" alt="">'+document.querySelector('.bars')!.outerHTML+'</button>').join('')
+$('stations').innerHTML=stations.map((s,i)=>'<button title="'+s.name+'" aria-label="'+s.name+'"><img src="art/'+(i+1)+'t.webp" alt="">'+document.querySelector('.bars')!.outerHTML+'</button>').join('')
 const thumbnails=Array.from($('stations').querySelectorAll('button'))
 let timerEnd=0,muted=0,scrubbing=false
 const current=()=>stations[radio.index]
@@ -66,8 +66,15 @@ radio.onChange=()=>{
   main.classList.toggle('playing',radio.playing)
   position()
 }
-radio.onError=()=>tell('音频加载失败，请再次点播放重试')
-radio.onEnd=()=>tune(settings.repeat?radio.index:radio.index+1,true)
+radio.onError=()=>{if(main.classList.contains('recording'))finish();tell('音频加载失败，请再次点播放重试')}
+radio.onEnd=()=>{
+  if(main.classList.contains('recording')){
+    if(recordingAt!==null)recordingAt-=current().length
+    radio.pause()
+    radio.seek(0)
+    radio.play()
+  }else tune(settings.repeat?radio.index:radio.index+1,true)
+}
 radio.onNote=n=>fx.ring(n)
 function updateLike(){
   const liked=settings.likes[radio.index]
@@ -148,7 +155,7 @@ panel.onclick=e=>{if(e.target===panel){
   if(e.clientX<r.left||e.clientY<r.top||e.clientX>r.right||e.clientY>r.bottom)panel.close()
 }}
 act('list',()=>{
-  open('电台列表',stations.map((s,i)=>'<button class="station '+(i===radio.index?'on':'')+'" id="s'+i+'"><img src="art/'+(i+1)+'.webp" alt=""><span><b>'+s.name+'</b><small>FM '+s.freq+' · '+s.bpm+' BPM</small></span>'+(settings.likes[i]?icon('heart'):'')+'</button>').join('')+'<div class="rule"></div><p>'+current().about+'</p><p>滑过风景即兴弹奏，或用键盘 A 到 L 键。空格播放，方向键切台。</p>')
+  open('电台列表',stations.map((s,i)=>'<button class="station '+(i===radio.index?'on':'')+'" id="s'+i+'"><img src="art/'+(i+1)+'t.webp" alt=""><span><b>'+s.name+'</b><small>FM '+s.freq+' · '+s.bpm+' BPM</small></span>'+(settings.likes[i]?icon('heart'):'')+'</button>').join('')+'<div class="rule"></div><p>'+current().about+'</p><p>滑过风景即兴弹奏，或用键盘 A 到 L 键。空格播放，方向键切台。</p>')
   stations.forEach((_,i)=>act('s'+i,()=>{panel.close();if(i!==radio.index)tune(i,true);else radio.play()}))
 })
 act('mixer',()=>{
@@ -209,7 +216,7 @@ function loopUI(){
 act('record',()=>{
   main.classList.add('recording')
   $('looper').hidden=false
-  radio.play();loopUI()
+  radio.play();loopUI();$('capture').focus()
 })
 act('capture',()=>{waiting=true;loopUI()})
 function commit(notes:Note[]){
@@ -226,8 +233,14 @@ function finish(){
   $('record').focus()
 }
 act('finish',finish)
+let streak=0,prior=-1,stamp=0
 function touch(x:number,y:number){
   const t=radio.position
+  const k=Math.min(14,Math.floor(x*15))
+  const now=performance.now()
+  streak=(k===prior+1&&now-stamp<850)?streak+1:1
+  stamp=now;prior=k
+  if(streak===7)fx.shower(now)
   const note={x,y,t:t%radio.period}
   radio.pluck(x,y)
   fx.ring(note)
@@ -266,14 +279,15 @@ window.addEventListener('keydown',e=>{
   if(main.classList.contains('recording'))return
   if(e.key==='ArrowLeft')$('prev').click()
   if(e.key==='ArrowRight')$('next').click()
-  if(e.code==='Space'&&!e.repeat){e.preventDefault();$('play').click()}
+  if(e.code==='Space'&&!e.repeat&&!(e.target instanceof HTMLButtonElement)){e.preventDefault();$('play').click()}
 })
-setInterval(()=>{radio.tick();checkLoop();if(!document.hidden)position()},40)
+setInterval(()=>{radio.tick();checkLoop();if(!document.hidden&&radio.playing&&!scrubbing)position()},40)
 function frame(now:number){
   fx.frame(radio.index,now)
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
+new ResizeObserver(()=>position()).observe($('wave'))
 volume(settings.volume)
 repeat()
 tune(settings.id,false,true)
