@@ -1,0 +1,13 @@
+{
+  "agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36",
+  "width": 1440,
+  "height": 900,
+  "devicePixelRatio": 1,
+  "firstPaint": 788,
+  "load": 470.4000000001397,
+  "frames": 129,
+  "seconds": 5.0164,
+  "avgFps": 25.71565265927757,
+  "medianMs": 33.29999999999927,
+  "p95Ms": 116.59999999999945
+}

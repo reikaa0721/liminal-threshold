@@ -1,0 +1,40 @@
+name: Verify packaged offline player in WebKit
+on:
+  workflow_dispatch:
+  push:
+    branches: [nami-fm, main]
+    paths:
+      - '.github/workflows/verify.yml'
+      - 'docs/verify-package.mjs'
+      - 'ios/portable/**'
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci && npm run build
+      - name: Install LLVM and image tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-18 llvm-18 lld-18 python3-pil
+      - name: Package and validate Mach-O metadata
+        run: |
+          LLVM_BIN=/usr/lib/llvm-18/bin /usr/bin/python3 ios/portable/build.py
+          sha256sum build/Nami-FM.ipa
+      - run: npx playwright install --with-deps webkit
+      - name: Test every station in the extracted IPA offline with WebKit
+        run: node docs/verify-package.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nami-FM-portable
+          path: build/Nami-FM.ipa
+          if-no-files-found: error
